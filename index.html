@@ -685,16 +685,52 @@ async function renderAdmin(){
 }
 const field = (name,label,val,extra='') => `<label class="block text-sm font-bold min-w-0">${label}<input class="inp mt-1" name="${name}" value="${esc(val)}" ${extra}></label>`;
 
+const fetchAdminProducts = () => fetchAll('products', q => q.order('is_pinned', {ascending:false, nullsFirst:false}).order('created_at', {ascending:false}).order('id'));
+let adminLimit = 100, drafts = {}, busy = false, stopBulk = false;
+const codeKey = v => latin(v).trim().toLowerCase();
+function byCode(list = adminProducts){
+  const m = new Map();
+  list.forEach(p => { const k = codeKey(p.code ?? ''); if (k) (m.get(k) || m.set(k, []).get(k)).push(p); });
+  return m;
+}
 async function paneProducts(){
-  adminProducts = await fetchAll('products', q => q.order('is_pinned', {ascending:false, nullsFirst:false}).order('created_at', {ascending:false}).order('id'));
+  adminProducts = await fetchAdminProducts();
+  const box = (title, body, open='') => `<details class="bg-white border rounded-2xl p-3 mb-2" ${open}><summary class="font-extrabold cursor-pointer" style="color:var(--navy)">${title}</summary><div class="mt-3">${body}</div></details>`;
   $('#pane').innerHTML = `<div id="formBox"></div>
-    <div class="flex flex-wrap gap-2 my-3">
-      <label class="btn btn-line cursor-pointer">⬆ استيراد من ملف CSV / Excel<input id="importFile" type="file" accept=".csv,.xlsx,.xls" class="hidden"></label>
-      <button class="btn btn-line" data-act="template">تحميل نموذج الملف</button>
+    <div class="mt-3">
+    ${box('📄 استيراد المنتجات من ملف CSV', `
+      <fieldset class="text-sm font-bold mb-2">
+        <label class="flex items-center gap-2 mb-1"><input type="radio" name="importAs" value="1" checked> استيراد الأصناف كـ (متاحة للعملاء)</label>
+        <label class="flex items-center gap-2"><input type="radio" name="importAs" value="0"> استيراد الأصناف كـ (مخفية / بضاعة قادمة)</label>
+      </fieldset>
+      <p class="text-xs text-slate-500 mb-2">الاختيار ده للأصناف الجديدة. الأصناف الموجودة حالتها متتغيرش إلا لو عمود «متاح» في الملف مكتوب فيه نعم أو لا. الخانة الفاضية متغيرش حاجة.</p>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-line text-sm" data-act="template">تحميل قالب CSV</button>
+        <label class="btn btn-navy cursor-pointer text-sm">استيراد من ملف CSV<input id="importFile" type="file" accept=".csv,.xlsx,.xls" class="hidden"></label>
+      </div>`)}
+    ${box('🖼 رفع صور جماعي بالكود', `
+      <p class="text-xs text-slate-500 mb-2">سمّي كل صورة بكود الصنف: <span class="ltr">02-3.jpg</span> أو <span class="ltr">02-3-1.jpg</span> أو <span class="ltr">02-3_2.png</span>. الصور بتتضاف على الموجود من غير ما تمسح حاجة.</p>
+      <label class="btn btn-green cursor-pointer text-sm">اختيار الصور ورفعها<input id="bulkImgs" type="file" accept="image/*" multiple class="hidden"></label>
+      <div id="bulkReport" class="text-sm mt-2"></div>`)}
+    ${box('🔁 نسخ الصور بين الأكواد', `
+      <form id="copyForm" class="grid grid-cols-2 gap-2">
+        <input class="inp" name="from" list="codeList" placeholder="من كود" aria-label="نسخ الصور من كود" required autocomplete="off">
+        <input class="inp" name="to" list="codeList" placeholder="إلى كود" required autocomplete="off">
+        <button class="btn btn-navy col-span-2">نسخ الصور</button>
+      </form><datalist id="codeList"></datalist>`)}
+    </div>
+    <div class="grid grid-cols-2 gap-2 my-3">
+      <button class="btn btn-line text-sm" data-act="allOn">تفعيل كل المنتجات</button>
+      <button class="btn btn-red text-sm" data-act="allOff">إخفاء كل المنتجات</button>
     </div>
     <input id="adminQ" class="inp mb-2" placeholder="بحث سريع بالاسم أو الكود">
     <div id="adminList"></div>`;
-  renderForm(); renderAdminList();
+  adminLimit = 100; drafts = {};
+  renderForm(); renderAdminList(); renderCodeList();
+}
+function renderCodeList(){
+  const el = $('#codeList');
+  if (el) el.innerHTML = adminProducts.map(p => `<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('');
 }
 function renderForm(){
   const p = editing || {};
@@ -718,18 +754,177 @@ function renderForm(){
   </form>`;
 }
 function renderAdminList(){
+  if (!$('#adminList')) return;
   const q = fold($('#adminQ')?.value || '');
   const list = adminProducts.filter(p => fold(`${p.name} ${p.code}`).includes(q));
-  $('#adminList').innerHTML = `<div class="text-xs text-slate-500 mb-1">${list.length} منتج${list.length > 100 ? ' (ظاهر أول 100، استخدم البحث)' : ''}</div>` + list.slice(0,100).map(p => {
-    const b = (act,t,cls='btn-line') => `<button class="btn ${cls}" style="min-height:34px;padding:2px 12px;font-size:12px" data-act="${act}" data-id="${esc(p.id)}">${t}</button>`;
-    return `<div class="bg-white border rounded-2xl p-2 mb-2 flex gap-2 ${p.is_available ? '' : 'opacity-60'}">
-      <img src="${esc(normalize(p).images[0] || NOIMG)}" class="w-16 h-16 rounded-lg object-cover flex-none" loading="lazy" alt="">
-      <div class="flex-1 min-w-0 text-sm"><b>${p.is_pinned ? '📌 ' : ''}${esc(p.name)}</b>
-        <div class="text-slate-500"><span class="ltr">${esc(p.code)}</span> · ${esc(p.category)} · قطعة ${esc(p.piece_price ?? '—')} · كرتونة ${esc(p.carton_price ?? '—')}</div>
-        <div class="flex flex-wrap gap-1 mt-1">${b('edit','تعديل السعر/البيانات')}${b('toggle', p.is_available ? 'إخفاء (نافذ)' : 'تفعيل (متاح)')}${b('pin', p.is_pinned ? 'إلغاء التثبيت' : 'تثبيت')}${b('del','حذف','btn-red')}</div>
-      </div></div>`;
-  }).join('');
+  $('#adminList').innerHTML = `<div class="text-xs text-slate-500 mb-1">${list.length} منتج</div>` + list.slice(0,adminLimit).map(p => {
+    const b = (act,t,cls='btn-line') => `<button type="button" class="btn ${cls}" style="min-height:34px;padding:2px 12px;font-size:12px" data-act="${act}" data-id="${esc(p.id)}">${t}</button>`;
+    const price = (name,label) => `<label class="text-xs font-bold text-slate-500 min-w-0">${label}<input class="inp" style="padding:4px 8px;border-radius:10px" name="${name}" inputmode="decimal" value="${esc(drafts[p.id]?.[name] ?? p[name] ?? '')}"></label>`;
+    return `<div class="bg-white border rounded-2xl p-2 mb-2 ${p.is_available ? '' : 'opacity-60'}">
+      <div class="flex gap-2">
+        <img src="${esc(normalize(p).images[0] || NOIMG)}" class="w-16 h-16 rounded-lg object-cover flex-none" loading="lazy" alt="">
+        <div class="flex-1 min-w-0 text-sm"><b>${p.is_pinned ? '📌 ' : ''}${esc(p.name)}</b>
+          <div class="text-slate-500"><span class="ltr">${esc(p.code)}</span> · ${esc(p.category)} · ${(p.images || []).length} صور${p.is_available ? '' : ' · مخفي'}</div>
+        </div>
+      </div>
+      <form class="quick grid gap-2 mt-1 items-end" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto" data-id="${esc(p.id)}">
+        ${price('piece_price','سعر القطعة')}${price('carton_price','سعر الكرتونة')}
+        <button class="btn btn-green text-sm" style="min-height:38px;padding:4px 16px">حفظ</button>
+      </form>
+      <div class="flex flex-wrap gap-1 mt-2">${b('edit','تعديل البيانات')}${b('toggle', p.is_available ? 'إخفاء (نافذ)' : 'تفعيل (متاح)')}${b('pin', p.is_pinned ? 'إلغاء التثبيت' : 'تثبيت')}${b('del','حذف','btn-red')}</div>
+    </div>`;
+  }).join('') + (list.length > adminLimit ? `<button class="btn btn-line w-full" data-act="adminMore">عرض المزيد (${list.length - adminLimit})</button>` : '');
 }
+async function quickSave(form){
+  const p = adminProducts.find(x => String(x.id) === form.dataset.id);
+  if (!p) return;
+  const row = {};
+  for (const name of ['piece_price','carton_price']){
+    const v = latin(form.elements[name].value).trim().replace(/,/g,'');
+    if (v && !(Number(v) > 0)) return toast('اكتب السعر أرقام فقط', 'err');
+    row[name] = v ? Number(v) : null;
+  }
+  if (!row.piece_price && !row.carton_price) return toast('لازم سعر قطعة أو سعر كرتونة', 'err');
+  const btn = $('button', form); btn.disabled = true;
+  const {data, error} = await db.from('products').update(row).eq('id', p.id).select();
+  btn.disabled = false;
+  if (error || !data.length) return toast('تعذر الحفظ: ' + (error?.message || 'راجع الصلاحيات (RLS)'), 'err');
+  Object.assign(p, data[0]); delete drafts[p.id];
+  toast(`تم حفظ سعر ${p.code}`, 'ok'); loadProducts();
+}
+async function setAllAvailable(value){
+  const msg = value ? `تفعيل كل المنتجات (${adminProducts.length})؟\nالأصناف النافذة أو المخفية هتظهر للعملاء.`
+                    : `إخفاء كل المنتجات (${adminProducts.length})؟\nالكتالوج هيبقى فاضي عند العملاء.`;
+  if (!confirm(msg)) return;
+  const {data, error} = await db.from('products').update({is_available:value}).not('id','is',null).select('id');
+  if (error || (!data.length && adminProducts.length)) return toast('تعذر التنفيذ: ' + (error?.message || 'راجع الصلاحيات (RLS)'), 'err');
+  adminProducts.forEach(p => p.is_available = value);
+  renderAdminList(); loadProducts(); toast('تم', 'ok');
+}
+async function copyImages(form){
+  const from = codeKey(form.elements.from.value), to = codeKey(form.elements.to.value);
+  if (from === to) return toast('الكودين زي بعض', 'err');
+  const btn = $('button', form); btn.disabled = true;
+  try{
+    adminProducts = await fetchAdminProducts();
+    const m = byCode(), src = (m.get(from) || []).find(p => p.images?.length), targets = m.get(to);
+    if (!m.has(from)) throw new Error('مفيش منتج بالكود المنسوخ منه');
+    if (!src) throw new Error('المنتج المنسوخ منه مالوش صور');
+    if (!targets) throw new Error('مفيش منتج بالكود المنسوخ إليه');
+    if (targets.length > 1 && !confirm(`فيه ${targets.length} أصناف بالكود ده، هتتنسخ الصور لكلهم. نكمل؟`)) return;
+    for (const t of targets){
+      const images = [...new Set([...(t.images || []), ...src.images])];
+      const {data, error} = await db.from('products').update({images}).eq('id', t.id).select();
+      if (error || !data.length) throw new Error(error?.message || 'راجع الصلاحيات (RLS)');
+      Object.assign(t, data[0]);
+    }
+    toast(`تم نسخ ${src.images.length} صورة`, 'ok'); form.reset(); renderAdminList(); loadProducts();
+  }catch(e){ toast(e.message, 'err'); }
+  finally{ btn.disabled = false; }
+}
+
+/* ---------- شريط التقدم ---------- */
+function progress(done, total, label){
+  let el = $('#progress');
+  if (!el){
+    el = document.createElement('div'); el.id = 'progress'; el.className = 'overlay';
+    el.innerHTML = `<div class="sheet" style="padding:18px"><b id="pLabel" style="color:var(--navy)"></b>
+      <div style="height:14px;background:#e8eef5;border-radius:99px;overflow:hidden;margin:10px 0"><div id="pBar" style="height:100%;background:var(--green);transition:width .2s"></div></div>
+      <div id="pNum" class="text-sm font-bold text-center"></div>
+      <p class="text-xs text-slate-500 text-center my-2">سيب الصفحة مفتوحة لحد ما يخلص</p>
+      <button class="btn btn-red" data-act="stopBulk">إيقاف</button></div>`;
+    document.body.append(el);
+  }
+  $('#pLabel').textContent = label;
+  $('#pBar').style.width = (total ? done / total * 100 : 0) + '%';
+  $('#pNum').textContent = `${done} / ${total}`;
+}
+function startBusy(){ busy = true; stopBulk = false; }
+function endBusy(){ busy = false; $('#progress')?.remove(); }
+addEventListener('beforeunload', e => { if (busy){ e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- رفع الصور الجماعي ---------- */
+// اسم الملف → كود صنف موجود. لا يخمّن لو الاسم ممكن يكون كود تاني غير مسجل.
+function matchCode(filename, codes){
+  let stem = codeKey(filename.replace(/\.[^.]+$/,''));
+  for (;;){
+    if (codes.has(stem)) return stem;
+    let m = stem.match(/^(.*?)(?:_\d+|\s*\(\d+\))$/);                 // 02-3_2 أو 02-3 (2)
+    if (m && m[1]){ stem = m[1].trim(); continue; }
+    m = stem.match(/^(.+)-\d{1,2}$/);                                    // شرطة إضافية: 02-3-1
+    if (!m) return null;
+    const base = m[1];
+    if (!base.includes('-') && [...codes.keys()].some(c => c.startsWith(base + '-'))) return null;
+    stem = base;
+  }
+}
+const guessCode = name => name.replace(/\.[^.]+$/,'').replace(/(_\d+|\s*\(\d+\))$/,'').trim();
+async function imagePath(file, ext){
+  if (!crypto.subtle) return `bulk/${Date.now()}-${Math.random().toString(36).slice(2,10)}.${ext}`;
+  const hash = await crypto.subtle.digest('SHA-1', await file.arrayBuffer());   // نفس الصورة = نفس الاسم
+  return 'bulk/' + [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2,'0')).join('') + '.' + ext;
+}
+async function bulkUpload(files){
+  adminProducts = await fetchAdminProducts();
+  const codes = byCode(), groups = new Map(), missing = new Map();
+  files.sort((a,b) => a.name.replace(/\.[^.]+$/,'').localeCompare(b.name.replace(/\.[^.]+$/,''), 'en', {numeric:true}));
+  for (const f of files){
+    const code = matchCode(f.name, codes);
+    if (code) (groups.get(code) || groups.set(code, []).get(code)).push(f);
+    else { const g = guessCode(f.name); missing.set(g, (missing.get(g) || 0) + 1); }
+  }
+  const total = [...groups.values()].reduce((n,g) => n + g.length, 0);
+  let added = 0, repeated = 0, done = 0;
+  const failed = [];
+  if (total && confirm(`${total} صورة هتترفع على ${groups.size} كود.${missing.size ? `\n${files.length - total} صورة أكوادها مش موجودة ومش هتترفع.` : ''}\nنكمل؟`)){
+    startBusy();
+    try{
+      for (const [code, group] of groups){
+        if (stopBulk) break;
+        const urls = [];
+        for (const f of group){
+          if (stopBulk) break;
+          progress(done, total, `جاري رفع صور ${code}`);
+          try{
+            const blob = await compress(f);
+            const path = await imagePath(f, blob.type.split('/')[1]);
+            let error;
+            for (let attempt = 0; attempt < 2; attempt++){
+              ({error} = await db.storage.from(BUCKET).upload(path, blob, {contentType:blob.type, cacheControl:'31536000'}));
+              if (!error || /exists|duplicate/i.test(error.message)){ error = null; break; }
+            }
+            if (error) throw error;
+            urls.push({url:db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, name:f.name});
+          }catch(e){ failed.push(`${f.name}: ${e.message || 'تعذر قراءة الصورة'}`); }
+          done++;
+        }
+        for (const p of codes.get(code)){
+          if (!urls.length) break;
+          try{
+            const cur = await db.from('products').select('images').eq('id', p.id).single();   // أحدث نسخة قبل الإضافة
+            if (cur.error) throw cur.error;
+            const old = cur.data.images || [];
+            const fresh = [...new Set(urls.map(u => u.url))].filter(u => !old.includes(u));
+            if (p === codes.get(code)[0]){ added += fresh.length; repeated += urls.length - fresh.length; }
+            if (!fresh.length) continue;
+            const res = await db.from('products').update({images:[...old, ...fresh]}).eq('id', p.id).select();
+            if (res.error || !res.data.length) throw new Error(res.error?.message || 'راجع الصلاحيات (RLS)');
+          }catch(e){
+            if (p === codes.get(code)[0]) added = Math.max(0, added - urls.length);
+            failed.push(`كود ${code}: لم يتم ربط الصور (${e.message})`);
+          }
+        }
+        progress(done, total, `تم كود ${code}`);
+      }
+    }finally{ endBusy(); }
+  } else if (total) return;
+
+  adminProducts = await fetchAdminProducts(); renderAdminList(); loadProducts();
+  const list = (title, items) => items.length ? `<div class="mt-2"><b>${title} (${items.length})</b><div class="border rounded-xl p-2 mt-1 text-xs" style="max-height:160px;overflow:auto;line-height:2">${items.map(x => `<div><bdi>${esc(x)}</bdi></div>`).join('')}</div></div>` : '';
+  if ($('#bulkReport')) $('#bulkReport').innerHTML = `<div class="rounded-xl p-2 font-bold" style="background:#e7f7f0">✅ اتضافت ${added} صورة${repeated ? ` · ${repeated} كانت موجودة من قبل` : ''}${stopBulk ? ' · تم الإيقاف قبل الانتهاء' : ''}</div>`
+    + list('أكواد غير موجودة', [...missing].map(([c,n]) => `${c} (${n} صورة)`)) + list('مشاكل', failed);
+}
+
 async function compress(file){
   const bmp = await createImageBitmap(file, {imageOrientation:'from-image'});
   const s = Math.min(1, 1000 / bmp.width);
@@ -737,6 +932,7 @@ async function compress(file){
   cv.width = Math.round(bmp.width*s); cv.height = Math.round(bmp.height*s);
   const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,cv.width,cv.height);
   g.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close?.();
   const make = type => new Promise(ok => cv.toBlob(ok, type, .82));
   let blob = await make('image/webp');
   if (!blob || blob.type !== 'image/webp') blob = await make('image/jpeg');   // متصفحات لا تدعم WebP
@@ -802,17 +998,29 @@ const HEADERS = {
   code:['code','الكود','كود','كود المنتج'],
   name:['name','الاسم','اسم المنتج','اسم الصنف','الصنف'],
   category:['category','القسم','التصنيف'],
+  is_available:['is_available','متاح','الحالة'],
   pieces_per_carton:['pieces_per_carton','القطع في الكرتونة','عدد القطع','الكمية داخل الكرتونة','عدد القطع في الكرتونة'],
   piece_price:['piece_price','سعر القطعة','سعر الجملة'],
   carton_price:['carton_price','سعر الكرتونة','سعر الكرتونه'],
   images:['images','الصور','الصورة','صورة','رابط الصورة']
 };
+function decodeCSV(buf){
+  try{ return new TextDecoder('utf-8', {fatal:true}).decode(buf).replace(/^\uFEFF/,''); }
+  catch(e){ return new TextDecoder('windows-1256').decode(buf); }          // CSV محفوظ من إكسل عربي
+}
+function parseAvailable(v){
+  const t = fold(v).trim();
+  if (['1','true','yes','y','نعم','متاح','ايوه'].map(fold).includes(t)) return true;
+  if (['0','false','no','n','لا','مخفي','غير متاح','نافذ'].map(fold).includes(t)) return false;
+  return null;
+}
+// إكسل بيحوّل أكواد زي 3-2 لتاريخ
+const looksLikeDate = v => /^(\d{1,2}[-\/ ](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*([-\/ ]\d{2,4})?|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\/ ]\d{2,4}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}[-\/ ](يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر))$/i.test(v);
 async function importFile(file){
   try{
     await loadScript(XLSX_SRC);
     const buf = await file.arrayBuffer();
-    const wb = /\.csv$/i.test(file.name) ? XLSX.read(new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/,''), {type:'string', raw:true})
-                                          : XLSX.read(buf);
+    const wb = /\.csv$/i.test(file.name) ? XLSX.read(decodeCSV(buf), {type:'string', raw:true}) : XLSX.read(buf);
     const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:'', raw:false});
     if (!raw.length) throw new Error('الملف فارغ');
     const cols = {};
@@ -821,43 +1029,61 @@ async function importFile(file){
       if (key && !cols[key]) cols[key] = h;
     }
     if (!cols.code) throw new Error('لازم يكون فيه عمود «الكود»');
-    const existing = new Map(adminProducts.map(p => [String(p.code).trim(), p]));
-    const inserts = new Map(), updates = new Map();
-    let skipped = 0;
-    for (const r of raw){
-      const row = {};
+    const available = $('[name=importAs]:checked')?.value !== '0';
+    adminProducts = await fetchAdminProducts();
+    const existing = byCode();
+    const inserts = new Map(), updates = new Map(), notes = [];
+    raw.forEach((r, i) => {
+      const line = i + 2, row = {};
       for (const [key, h] of Object.entries(cols)){
         const v = String(r[h]).trim();
         if (!v) continue;                                   // الخانة الفارغة لا تغيّر البيانات
         if (key === 'images') row.images = v.split(/[\s|,،;]+/).filter(Boolean);
-        else if (/price|pieces/.test(key)){ const n = num(v); if (n) row[key] = key === 'pieces_per_carton' ? Math.floor(n) : n; }
+        else if (key === 'is_available'){ const a = parseAvailable(v); if (a !== null) row.is_available = a; else notes.push(`سطر ${line}: قيمة «متاح» غير مفهومة`); }
+        else if (/price|pieces/.test(key)){ const n = num(v); if (n) row[key] = key === 'pieces_per_carton' ? Math.floor(n) : n; else notes.push(`سطر ${line}: رقم غير صحيح «${v}»`); }
         else row[key] = v;
       }
-      if (!row.code){ skipped++; continue; }
-      const old = existing.get(row.code);
-      if (old) updates.set(old.id, row);
-      else if (row.name) inserts.set(row.code, {category:'أخرى', images:[], is_available:true, is_pinned:false, pieces_per_carton:null, piece_price:null, carton_price:null, ...row});
-      else skipped++;
-    }
-    if (!inserts.size && !updates.size) throw new Error('لا توجد صفوف صالحة');
-    if (!confirm(`هيتم إضافة ${inserts.size} منتج جديد وتعديل ${updates.size} منتج موجود.${skipped ? `\nصفوف متروكة: ${skipped}` : ''}\nنكمل؟`)) return;
+      if (!row.code) return notes.push(`سطر ${line}: بدون كود`);
+      if (looksLikeDate(row.code)) return notes.push(`سطر ${line}: الكود «${row.code}» اتحول لتاريخ`);
+      const k = codeKey(row.code), old = existing.get(k);
+      if (old?.length > 1) return notes.push(`سطر ${line}: الكود ${row.code} مكرر في ${old.length} أصناف، عدّله يدوي`);
+      if (inserts.has(k) || (old && updates.has(old[0].id))) notes.push(`سطر ${line}: الكود ${row.code} مكرر في الملف، اتاخد آخر سطر`);
+      if (old){ delete row.code; updates.set(old[0].id, row); }
+      else if (row.name) inserts.set(k, {category:'أخرى', images:[], is_available:available, is_pinned:false, pieces_per_carton:null, piece_price:null, carton_price:null, ...row});
+      else notes.push(`سطر ${line}: صنف جديد بدون اسم`);
+    });
+    for (const [id, row] of updates) if (!Object.keys(row).length) updates.delete(id);
+    const shown = notes.slice(0,8).join('\n') + (notes.length > 8 ? `\n... و${notes.length - 8} ملاحظة كمان` : '');
+    if (!inserts.size && !updates.size) throw new Error('لا توجد صفوف صالحة\n' + shown);
+    if (!confirm(`هيتم إضافة ${inserts.size} منتج جديد (${available ? 'متاح' : 'مخفي'}) وتعديل ${updates.size} منتج موجود.${notes.length ? '\n\n' + shown : ''}\nنكمل؟`)) return;
     let done = 0;
+    const total = inserts.size + updates.size;
+    startBusy();
     try{
       const list = [...inserts.values()];
-      for (let i = 0; i < list.length; i += 200){
-        const {error} = await db.from('products').insert(list.slice(i, i+200));
+      for (let i = 0; i < list.length && !stopBulk; i += 100){
+        progress(done, total, 'جاري إضافة المنتجات');
+        const chunk = list.slice(i, i+100);
+        const {error} = await db.from('products').insert(chunk);
         if (error) throw error;
-        done += list.slice(i, i+200).length;
+        done += chunk.length;
       }
       for (const [id, row] of updates){
-        const {error} = await db.from('products').update(row).eq('id', id);
-        if (error) throw error;
+        if (stopBulk) break;
+        progress(done, total, 'جاري تعديل المنتجات');
+        const {data, error} = await db.from('products').update(row).eq('id', id).select('id');
+        if (error || !data.length) throw new Error(error?.message || 'راجع الصلاحيات (RLS)');
         done++;
       }
-      toast(`تم استيراد ${done} منتج`, 'ok');
+      toast(`${stopBulk ? 'تم الإيقاف بعد' : 'تم استيراد'} ${done} منتج`, 'ok');
     }catch(e){ toast(`توقف بعد ${done} منتج: ${e.message}`, 'err'); }
-    await paneProducts(); loadProducts();
+    finally{ endBusy(); }
+    adminProducts = await fetchAdminProducts(); renderAdminList(); renderCodeList(); loadProducts();
   }catch(e){ toast('تعذر الاستيراد: ' + e.message, 'err'); }
+}
+function downloadTemplate(){
+  const head = ['الكود','الاسم','القسم','عدد القطع','سعر القطعة','سعر الكرتونة','الصور','متاح'];
+  download(new Blob(['\uFEFF' + head.join(',') + '\r\n'], {type:'text/csv;charset=utf-8'}), 'products-template.csv');
 }
 
 /* ---------- العملاء والإعدادات ---------- */
@@ -898,7 +1124,7 @@ async function paneSettings(){
 
 /* ---------- الأحداث ---------- */
 document.addEventListener('click', async e => {
-  if (e.target.classList.contains('overlay')) return closeModal();
+  if (e.target.classList.contains('overlay') && e.target.id !== 'progress') return closeModal();
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const {act} = el.dataset;
@@ -934,7 +1160,11 @@ document.addEventListener('click', async e => {
     case 'rmImg': editing = {...editing, images:editing.images.filter((_,i) => i !== +el.dataset.i)};
       el.parentElement.remove(); $$('#oldImgs [data-i]').forEach((b,i) => b.dataset.i = i); return;
     case 'export': return exportRows([['الاسم','رقم الهاتف','عدد الطلبات','آخر طلب'], ...customers.map(c => [c.name, String(c.phone), c.orders_count ?? 0, c.last_order_at ? new Date(c.last_order_at).toLocaleString('en-GB') : ''])], 'al-iraqi-customers');
-    case 'template': return exportRows([['الكود','الاسم','القسم','القطع في الكرتونة','سعر القطعة','سعر الكرتونة','الصور']], 'products-template');
+    case 'template': return downloadTemplate();
+    case 'allOn': return setAllAvailable(true);
+    case 'allOff': return setAllAvailable(false);
+    case 'adminMore': adminLimit += 100; return renderAdminList();
+    case 'stopBulk': stopBulk = true; el.textContent = 'جاري الإيقاف...'; el.disabled = true; return;
   }
 });
 function slide(card, d){
@@ -971,16 +1201,24 @@ document.addEventListener('change', async e => {
     btn.disabled = false;
   }
   if (t.id === 'importFile' && t.files[0]){ await importFile(t.files[0]); t.value = ''; }
+  if (t.id === 'bulkImgs' && t.files.length){
+    const files = [...t.files]; t.value = '';
+    try{ await bulkUpload(files); }catch(err){ endBusy(); toast('تعذر رفع الصور: ' + err.message, 'err'); }
+  }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q'){ query = e.target.value.trim(); if (query) curCat = 'الكل'; renderCats(); applyFilter(); }
-  if (e.target.id === 'adminQ') renderAdminList();
+  if (e.target.id === 'adminQ'){ adminLimit = 100; renderAdminList(); }
+  const quick = e.target.closest('form.quick');
+  if (quick) (drafts[quick.dataset.id] ||= {})[e.target.name] = e.target.value;
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target;
   if (f.id === 'searchForm'){ $('#q').blur(); return $('main').scrollIntoView({behavior:'smooth'}); }
   if (f.id === 'productForm') return saveProduct(f);
+  if (f.classList.contains('quick')) return quickSave(f);
+  if (f.id === 'copyForm') return copyImages(f);
   if (f.id === 'loginForm'){
     const d = Object.fromEntries(new FormData(f));
     const {error} = await db.auth.signInWithPassword({email:d.email.trim(), password:d.password});
