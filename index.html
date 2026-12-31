@@ -1018,7 +1018,7 @@ function orderMessage(o){
     `عنوان المكتب: ${settings.address}`,
     ...(maps ? [`الموقع على الخريطة: ${maps}`] : []), '',
     `رابط الكتالوج: ${CATALOG_URL}`, '',
-    '(يرجى إرسال ملف الفاتورة الـ PDF المرفق لتأكيد الطلب)'].join('\n');
+    '(تم تحميل الفاتورة بصيغة PDF — يرجى إرفاقها من ملفات التنزيل لتأكيد الطلب)'].join('\n');
 }
 async function saveCustomer(name, phone){
   if (!db) return;
@@ -1032,29 +1032,17 @@ async function saveCustomer(name, phone){
     if (res.error) throw res.error;
   }catch(e){ console.warn('customer save failed', e); }
 }
-const canShareFiles = () => {
-  const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  try{ return phone && !!navigator.canShare?.({files:[new File(['x'], 'a.pdf', {type:'application/pdf'})]}); }catch(e){ return false; }
-};
 async function sendOrder(){
   const o = makeOrder(); if (!o) return;
-  const share = canShareFiles();
   openModal('فاتورتك', `<div id="preview" class="text-center font-bold text-slate-500 py-10">جاري تجهيز الفاتورة PDF...</div>`, `<div id="afterPdf"></div>`);
-  if (!o.saved){ o.saved = true; saveCustomer(o.name, o.phone); }
   try{
     o.blob = await buildPDF(o);
     if (order !== o || !$('#preview')) return;
     download(o.blob, o.file);
-    const note = share ? 'تم تجهيز الفاتورة! اختر تطبيق واتساب وأرسلها لرقم المكتب' : 'تم تحميل ملف الفاتورة. أرفقه في محادثة واتساب قبل الإرسال';
     $('#preview').className = '';
-    $('#preview').innerHTML = `<p class="font-extrabold text-center mb-2" style="color:var(--navy)">${note}<br><span class="ltr">${esc(settings.whatsapp_phone)}</span></p><img src="${o.preview}" alt="معاينة الفاتورة" class="w-full border rounded-lg">`;
-    $('#afterPdf').innerHTML = `<button class="btn-wa" data-act="${share ? 'share' : 'openWa'}">إرسال الفاتورة PDF عبر واتساب</button>
-      <div class="foot-row"><button class="btn-outline" data-act="redl">تحميل مرة أخرى</button><button class="btn-outline" data-act="close">رجوع للكتالوج</button></div>`;
-    toast(note, 'ok');
-    if (share){
-      try{ await navigator.share({files:[new File([o.blob], o.file, {type:'application/pdf'})], text:orderMessage(o)}); }
-      catch(e){ if (e.name !== 'AbortError') toast('اضغط زر الإرسال لفتح المشاركة'); }
-    } else if (!window.open(waLink(settings.whatsapp_phone, orderMessage(o)), '_blank')) toast('اضغط زر الإرسال لفتح واتساب');
+    $('#preview').innerHTML = `<p class="font-extrabold text-center mb-2" style="color:var(--navy);line-height:1.8">تم تجهيز الفاتورة وتحميلها على جهازك. اضغط على (إرسال عبر واتساب) بالأسفل ثم أرفق ملف الفاتورة من التنزيلات.</p><img src="${o.preview}" alt="معاينة الفاتورة" class="w-full border rounded-lg">`;
+    $('#afterPdf').innerHTML = `<button class="btn-wa" data-act="openWa">${$('#waBtn').innerHTML}إرسال عبر واتساب</button>
+      <div class="foot-row"><button class="btn-outline" data-act="redl">تحميل الفاتورة PDF</button><button class="btn-outline" data-act="close">رجوع للكتالوج</button></div>`;
   }catch(e){
     console.error(e);
     if (!$('#preview')) return;
@@ -1777,12 +1765,12 @@ document.addEventListener('click', async e => {
     case 'rqty': setQty(el.dataset.key, (cart[el.dataset.key] || 0) + +el.dataset.d); return reviewChanged();
     case 'rdel': setQty(el.dataset.key, 0); return reviewChanged();
     case 'send': return sendOrder();
-    case 'openWa': { const url = waLink(settings.whatsapp_phone, orderMessage(order)); if (!window.open(url, '_blank')) location.href = url; return; }
+    case 'openWa': {
+      const url = waLink(settings.whatsapp_phone, orderMessage(order));
+      if (!window.open(url, '_blank')) location.href = url;
+      if (!order.saved){ order.saved = true; saveCustomer(order.name, order.phone); }
+      return; }
     case 'redl': return download(order.blob, order.file);
-    case 'share':
-      try{ await navigator.share({files:[new File([order.blob], order.file, {type:'application/pdf'})], text:orderMessage(order)}); }
-      catch(err){ if (err.name !== 'AbortError') toast('المشاركة غير متاحة، أرفق الملف من التنزيلات', 'err'); }
-      return;
     case 'tab': adminTab = el.dataset.tab; editing = null; return renderAdmin();
     case 'logout': await db.auth.signOut(); return renderAdmin();
     case 'edit': case 'toggle': case 'pin': case 'del': return productAction(act, el.dataset.id);
