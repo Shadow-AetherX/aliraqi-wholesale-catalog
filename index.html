@@ -189,6 +189,7 @@ const BUCKET = 'product-images';
 
 const SOON = 'وصل حديثاً / قريباً';
 const CAT_ORDER = ['زجاجة مياة','مستلزمات طعام','مستلزمات مطبخ','ديكور','زجاج','مستلزمات نظافة','ميلامين'];
+const BASE_CATS = ['زجاجة مياة','مستلزمات طعام','مستلزمات مطبخ','ديكور','زجاج','مستلزمات نظافة','ميلامين','بلاستيك ومعدن','جرنيت','عناية','معدن','مستلزمات شخصية','اكسيسوار','سليكون','قطيفة','اكليرك','مستلزمات المنزل','خشب','استيل','تفال','فخار حجري','بلاستيك','قماش'];
 const DEFAULTS = {store_name:'العراقي ستور',subtitle:'العراقي للاستيراد وتجارة الأدوات المنزلية',whatsapp_phone:'01105236152',accountant_phone:'',address:'5 سيد مازن، النزهة الجديدة، الهايكستب',maps_link:''};
 
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL);
@@ -768,21 +769,26 @@ function renderForm(){
   const p = editing || {};
   discardDraft();
   draft = {product:editing, images:[...(p.images || [])], uploaded:[], pending:0, chain:Promise.resolve()};
-  const cats = [...new Set(adminProducts.map(x => x.category).filter(Boolean))];
+  const cats = [...new Set([...BASE_CATS, ...adminProducts.map(x => String(x.category || '').trim()).filter(Boolean)])];
+  const curCategory = String(p.category || '').trim();
   $('#formBox').innerHTML = `<form id="productForm" class="bg-white border rounded-2xl p-3">
     <b style="color:var(--navy)">${editing ? 'تعديل منتج' : 'إضافة منتج جديد'}</b>
     <div class="grid grid-cols-2 gap-2 mt-2">
       ${field('code','الكود',p.code ?? '','required')}
       ${field('name','الاسم',p.name ?? '','required')}
-      ${field('category','القسم',p.category ?? '','required list="catList"')}
+      <div class="min-w-0"><label class="block text-sm font-bold">القسم
+        <select class="inp mt-1" name="category" required><option value="">اختار القسم</option>
+          ${cats.map(c => `<option value="${esc(c)}" ${c === curCategory ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          <option value="__new">➕ قسم جديد...</option></select></label>
+        <input class="inp mt-1 hidden" name="newCategory" placeholder="اكتب اسم القسم" aria-label="اسم القسم الجديد"></div>
       ${field('pieces_per_carton','القطع في الكرتونة',p.pieces_per_carton ?? '','inputmode="numeric"')}
       ${field('piece_price','سعر القطعة',p.piece_price ?? '','inputmode="decimal"')}
       ${field('carton_price','سعر الكرتونة',p.carton_price ?? '','inputmode="decimal"')}
     </div>
+    <button type="button" id="calcHint" class="hidden text-xs font-bold underline mt-1" style="color:var(--green2)" data-act="calcCarton"></button>
     <label class="block text-sm font-bold mt-2">حالة المنتج<select class="inp mt-1" name="status">
       ${[['on','متاح بالأسعار'],['soon','قريباً بدون سعر'],['off','مخفي']].map(([v,t]) => `<option value="${v}" ${(editing ? statusOf(p) : 'on') === v ? 'selected' : ''} ${v === 'soon' && !hasSoon ? 'disabled' : ''}>${t}</option>`).join('')}
     </select></label>
-    <datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <div class="text-sm font-bold mt-3 mb-1">صور المنتج</div>
     <div id="dropZone" class="rounded-2xl p-3 text-center" style="border:2px dashed #94a3b8;background:#f8fafc">
       <div class="text-xs text-slate-500 mb-2" style="line-height:2">اسحب الصور هنا، أو انسخ صورة واضغط <b class="ltr">Ctrl + V</b></div>
@@ -796,7 +802,30 @@ function renderForm(){
     ${editing ? '<p class="text-xs text-slate-500 mt-1">تغييرات الصور بتتحفظ فوراً.</p>' : '<p class="text-xs text-slate-500 mt-1">الصور بتترفع فوراً، وبتتربط بالمنتج لما تضغط «إضافة المنتج».</p>'}
     <div class="flex gap-2 mt-3"><button class="btn btn-green flex-1">${editing ? 'حفظ التعديل' : 'إضافة المنتج'}</button>${editing ? '<button type="button" class="btn btn-line" data-act="cancelEdit">إلغاء</button>' : ''}</div>
   </form>`;
+  // سعر كرتونة محفوظ ومختلف عن الحساب يعتبر تعديلاً يدوياً ولا يُكتب فوقه
+  const carton = $('#productForm [name=carton_price]');
+  if (num(carton.value) && num(carton.value) !== cartonCalc()) carton.dataset.manual = '1';
+  showCalcHint();
   renderGallery();
+}
+
+/* ---------- الحساب التلقائي لسعر الكرتونة ---------- */
+function cartonCalc(){
+  const f = $('#productForm');
+  return Math.round(num(f.elements.pieces_per_carton.value) * num(f.elements.piece_price.value) * 100) / 100;
+}
+function showCalcHint(){
+  const carton = $('#productForm [name=carton_price]'), hint = $('#calcHint'), total = cartonCalc();
+  hint.classList.toggle('hidden', !(carton.dataset.manual && total && num(carton.value) !== total));
+  hint.textContent = `احسب تلقائياً: ${total.toLocaleString('en-US')} جنيه`;
+}
+function autoCarton(){
+  const carton = $('#productForm [name=carton_price]'), total = cartonCalc();
+  if (!carton.dataset.manual){
+    if (total){ carton.value = total; carton.dataset.auto = '1'; }
+    else if (carton.dataset.auto){ carton.value = ''; delete carton.dataset.auto; }
+  }
+  showCalcHint();
 }
 
 /* ---------- صور المنتج: اختيار / سحب / لصق ---------- */
@@ -1146,7 +1175,9 @@ async function saveProduct(form){
   try{
     await d.chain;                                          // انتظر الصور الجاري رفعها
     const f = Object.fromEntries(new FormData(form));
-    const row = {code:f.code.trim(), name:f.name.trim(), category:f.category.trim(),
+    const category = (f.category === '__new' ? f.newCategory : f.category).trim();
+    if (!category) throw new Error('اكتب اسم القسم');
+    const row = {code:f.code.trim(), name:f.name.trim(), category,
       pieces_per_carton:Math.floor(num(f.pieces_per_carton)) || null, piece_price:num(f.piece_price) || null, carton_price:num(f.carton_price) || null};
     if (f.status === 'on' && !row.piece_price && !row.carton_price) throw new Error('اكتب سعر القطعة أو سعر الكرتونة');
     Object.assign(row, flags(f.status));
@@ -1363,6 +1394,7 @@ document.addEventListener('click', async e => {
     case 'cancelEdit': editing = null; return renderForm();
     case 'rmImg': return changeImage(+el.dataset.i, 'remove');
     case 'mainImg': return changeImage(+el.dataset.i, 'main');
+    case 'calcCarton': { const c = $('#productForm [name=carton_price]'); delete c.dataset.manual; return autoCarton(); }
     case 'pasteBtn': return pasteFromButton();
     case 'export': return exportRows([['الاسم','رقم الهاتف','عدد الطلبات','آخر طلب'], ...customers.map(c => [c.name, String(c.phone), c.orders_count ?? 0, c.last_order_at ? new Date(c.last_order_at).toLocaleString('en-GB') : ''])], 'al-iraqi-customers');
     case 'template': return downloadTemplate();
@@ -1395,6 +1427,12 @@ document.addEventListener('change', async e => {
     const p = byId.get(t.closest('.card').dataset.id);
     return setQty(p.id + '|' + modeOf(p), num(t.value));
   }
+  if (t.name === 'category' && t.closest('#productForm')){
+    const box = $('#productForm [name=newCategory]');
+    box.classList.toggle('hidden', t.value !== '__new'); box.required = t.value === '__new';
+    if (t.value === '__new') box.focus();
+    return;
+  }
   if (t.id === 'imgInput'){ addImages([...t.files]); t.value = ''; return; }
   if (t.matches('input.sel')){
     t.checked ? selected.add(t.dataset.id) : selected.delete(t.dataset.id);
@@ -1413,6 +1451,11 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'q'){ query = e.target.value.trim(); if (query) curCat = 'الكل'; renderCats(); applyFilter(); }
   if (e.target.id === 'adminQ'){ adminLimit = 100; renderAdminList(); }
+  if (e.target.closest('#productForm')){
+    const { name } = e.target;
+    if (name === 'pieces_per_carton' || name === 'piece_price') autoCarton();
+    if (name === 'carton_price'){ e.target.dataset.manual = '1'; delete e.target.dataset.auto; showCalcHint(); }
+  }
   const quick = e.target.closest('form.quick');
   if (quick) (drafts[quick.dataset.id] ||= {})[e.target.name] = e.target.value;
 });
