@@ -4,7 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#13325f">
-<title>العراقي - AL-IRAQI | كتالوج الجملة - AL-IRAQI STORE</title>
+<title>كتالوج العراقي للجملة | AL-IRAQI</title>
+<meta name="description" content="أدوات منزلية بأسعار الجملة. اختار أصنافك بالكرتونة أو بالقطعة وابعت طلبك على واتساب.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ar_EG">
+<meta property="og:url" content="https://aliraqi-wholesale-catalog.pages.dev/">
+<meta property="og:title" content="كتالوج العراقي للجملة | AL-IRAQI">
+<meta property="og:description" content="أدوات منزلية بأسعار الجملة. اختار أصنافك بالكرتونة أو بالقطعة وابعت طلبك على واتساب.">
+<meta property="og:image" content="https://aliraqi-wholesale-catalog.pages.dev/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
@@ -585,6 +595,13 @@ input[type=text]:focus,input[type=tel]:focus,textarea:focus{border-color:var(--e
 @media(max-width:380px){.site-header{padding:12px 10px}.brand{gap:6px}.brand svg{width:42px;height:42px}.icon-btn{width:40px;height:40px}}
 @media(min-width:768px){.products{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:1200px){.products{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.crop-btn{position:absolute;bottom:4px;right:4px;border-radius:99px;background:rgba(19,50,95,.9);color:#fff;font-size:11px;font-weight:800;padding:2px 8px}
+#cropBox{position:fixed;inset:0;z-index:95;background:rgba(11,33,70,.85);display:flex;align-items:center;justify-content:center;padding:10px}
+.crop-card{background:#fff;border-radius:20px;padding:10px;width:100%;max-width:520px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.crop-stage{height:min(52vh,460px);flex:none;background:#eef2f8}
+.crop-stage img{display:block;max-width:100%}
+.crop-tools{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.crop-tools .btn{font-size:12px;min-height:36px;padding:2px 10px}
 </style>
 </head>
 <body data-mode="wholesale">
@@ -1226,8 +1243,8 @@ function renderGallery(){
   const box = $('#gallery');
   if (!box || !draft) return;
   box.innerHTML = draft.images.map((u,i) => `<div style="width:92px">
-    <div class="relative"><img src="${esc(imgSrc(u))}" alt="" class="rounded-xl object-cover" style="width:92px;height:92px;border:2px solid ${i ? 'var(--line)' : 'var(--green)'}">
-      <button type="button" data-act="rmImg" data-i="${i}" aria-label="حذف الصورة" class="absolute rounded-full text-white font-bold" style="top:4px;left:4px;width:28px;height:28px;background:#c0392b">×</button></div>
+    <div class="relative"><img src="${esc(imgSrc(u))}" alt="تكبير الصورة" data-act="formZoom" data-i="${i}" class="rounded-xl object-cover" style="cursor:zoom-in;width:92px;height:92px;border:2px solid ${i ? 'var(--line)' : 'var(--green)'}">
+      <button type="button" data-act="rmImg" data-i="${i}" aria-label="حذف الصورة" class="absolute rounded-full text-white font-bold" style="top:4px;left:4px;width:28px;height:28px;background:#c0392b">×</button><button type="button" data-act="cropImg" data-i="${i}" class="crop-btn">قص ✂️</button></div>
     ${i ? `<button type="button" data-act="mainImg" data-i="${i}" class="w-full rounded-lg text-xs font-bold mt-1" style="background:var(--soft);color:var(--navy);min-height:30px">☆ رئيسية</button>`
         : `<div class="text-xs font-bold mt-1" style="color:var(--green2);min-height:30px">★ الرئيسية</div>`}
   </div>`).join('');
@@ -1252,7 +1269,99 @@ function setPending(d, n){
   const btn = $('#productForm button.btn-green');
   if (btn) btn.disabled = d.pending > 0;
 }
+/* ---------- قص الصور وتكبيرها (للإدارة فقط) ---------- */
+const CROPPER = 'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min';
+let cropQueue = Promise.resolve(), cropCancel = null;
 function addImages(files){
+  const d = draft, list = files.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name));
+  if (!d) return;
+  if (!list.length) return toast('مفيش صور في اللي اخترته', 'err');
+  for (const file of list) cropQueue = cropQueue.then(async () => {
+    if (d !== draft) return;
+    const out = await cropDialog(file, true);
+    if (out && d === draft) uploadImages([out]);
+  }).catch(e => console.error(e));
+}
+async function cropDialog(file, isNew){
+  if (!$('#cropCss')) document.head.insertAdjacentHTML('beforeend', `<link id="cropCss" rel="stylesheet" href="${CROPPER}.css">`);
+  try{ await loadScript(CROPPER + '.js'); }
+  catch(e){ toast('تعذر تحميل أداة القص', 'err'); return isNew ? file : null; }
+  const src = URL.createObjectURL(file);
+  return new Promise(done => {
+    const box = document.createElement('div'); box.id = 'cropBox';
+    const b = (k, t, c='btn-line') => `<button type="button" class="btn ${c}" data-k="${k}">${t}</button>`;
+    box.innerHTML = `<div class="crop-card" role="dialog" aria-modal="true" aria-label="تعديل الصورة">
+      <div class="crop-stage"><img alt=""></div>
+      <div class="crop-tools">${b('in','تكبير +')}${b('out','تصغير −')}${b('square','مربع')}${b('free','حر')}${b('reset','إعادة ضبط')}</div>
+      ${b('crop','قص وحفظ الصورة','btn-green')}
+      ${isNew ? b('full','رفع الصورة كاملة بدون قص','btn-navy') : ''}${b('cancel','إلغاء')}</div>`;
+    document.body.append(box); pushLayer();
+    const img = $('img', box); let cr = null, finished = false;
+    img.onload = () => { if (!finished) cr = new Cropper(img, {viewMode:1, dragMode:'move', autoCropArea:1, background:false}); };
+    img.src = src;
+    const finish = result => {
+      if (finished) return; finished = true; cropCancel = null;
+      cr?.destroy(); box.remove(); URL.revokeObjectURL(src); document.body.style.overflow = '';
+      if (history.state?.layer){ addEventListener('popstate', () => done(result), {once:true}); history.back(); }
+      else done(result);
+    };
+    cropCancel = () => finish(null);
+    box.addEventListener('click', e => {
+      const k = e.target.closest('[data-k]')?.dataset.k;
+      if (k === 'cancel') return finish(null);
+      if (k === 'full') return finish(file);
+      if (!k || !cr) return;
+      if (k === 'in') cr.zoom(.15);
+      if (k === 'out') cr.zoom(-.15);
+      if (k === 'square') cr.setAspectRatio(1);
+      if (k === 'free') cr.setAspectRatio(NaN);
+      if (k === 'reset') cr.reset();
+      if (k === 'crop') cr.getCroppedCanvas({maxWidth:2000, maxHeight:2000, fillColor:'#fff'}).toBlob(blob => {
+        if (!blob) return toast('تعذر قص الصورة', 'err');
+        const out = new File([blob], 'crop.png', {type:'image/png'}); out.q = .92; finish(out);
+      }, 'image/png');
+    });
+  });
+}
+async function recrop(i){
+  const d = draft, url = d?.images[i];
+  if (!url || d.pending || cropCancel) return;
+  let blob;
+  try{ const r = await fetch(imgSrc(url)); if (!r.ok) throw 0; blob = await r.blob(); }
+  catch(e){ return toast('تعذر فتح الصورة للقص (مصدرها الخارجي يمنع التعديل)', 'err'); }
+  const out = await cropDialog(new File([blob], 'old', {type:blob.type}), false);
+  if (!out || d !== draft) return;
+  let path = null;
+  setPending(d, 1); setInfo(d, 'جاري حفظ الصورة بعد القص...');
+  try{
+    const small = await compress(out);
+    path = `p/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${small.type.split('/')[1]}`;
+    const {error} = await db.storage.from(BUCKET).upload(path, small, {contentType:small.type, cacheControl:'31536000'});
+    if (error){ path = null; throw error; }
+    if (d.dead){ await db.storage.from(BUCKET).remove([path]); return; }
+    const fresh = db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+    const change = list => list.map(u => u === url ? fresh : u);
+    if (d.product){ d.images = await mutateImages(d.product.id, change); renderAdminList(); loadProducts(); }
+    else { d.images = change(d.images); d.uploaded.push(fresh); }
+    if (d === draft) renderGallery();
+    toast('تم حفظ الصورة بعد القص', 'ok');
+  }catch(e){
+    if (path) await db.storage.from(BUCKET).remove([path]);
+    toast('تعذر حفظ الصورة: ' + e.message, 'err');
+  }finally{ setPending(d, -1); setInfo(d, ''); }
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.dataset.act === 'cropImg') recrop(+el.dataset.i);
+  if (el.dataset.act === 'formZoom') openLightbox({images:draft.images.map(imgSrc)}, +el.dataset.i);
+  if (el.dataset.act === 'adminZoom'){
+    const p = adminProducts.find(x => String(x.id) === el.dataset.id);
+    if (p) openLightbox(normalize(p), 0);
+  }
+});
+document.addEventListener('click', e => { if (e.target.id === 'lbImg' && !$('#admin').classList.contains('hidden')) closeModal(); });
+
+function uploadImages(files){
   const d = draft, list = files.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name));
   if (!d) return;
   if (!list.length) return toast('مفيش صور في اللي اخترته', 'err');
@@ -1338,7 +1447,7 @@ function renderAdminList(){
     return `<div class="bg-white border rounded-2xl p-2 mb-2 ${p.is_available ? '' : 'opacity-60'}">
       <div class="flex gap-2">
         <input type="checkbox" class="sel w-5 h-5 flex-none self-center" data-id="${esc(p.id)}" aria-label="تحديد ${esc(p.name)}" ${selected.has(String(p.id)) ? 'checked' : ''}>
-        <img src="${esc(normalize(p).images[0] || NOIMG)}" class="w-16 h-16 rounded-lg object-cover flex-none" loading="lazy" alt="">
+        <img src="${esc(normalize(p).images[0] || NOIMG)}" data-act="adminZoom" data-id="${esc(p.id)}" style="cursor:zoom-in" class="w-16 h-16 rounded-lg object-cover flex-none" loading="lazy" alt="">
         <div class="flex-1 min-w-0 text-sm"><b>${p.is_pinned ? '📌 ' : ''}${esc(p.name)}</b>
           <div class="text-slate-500"><span class="ltr">${esc(p.code)}</span> · ${esc(p.category)} · ${(p.images || []).length} صور${{on:'', soon:' · <b style="color:#b45309">قريباً</b>', off:' · <b>مخفي</b>'}[statusOf(p)]}</div>
         </div>
@@ -1547,7 +1656,7 @@ async function compress(file){
   const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,cv.width,cv.height);
   g.drawImage(bmp, 0, 0, cv.width, cv.height);
   bmp.close?.();
-  const make = type => new Promise(ok => cv.toBlob(ok, type, .82));
+  const make = type => new Promise(ok => cv.toBlob(ok, type, file.q || .82));
   let blob = await make('image/webp');
   if (!blob || blob.type !== 'image/webp') blob = await make('image/jpeg');   // متصفحات لا تدعم WebP
   if (!blob) throw new Error('تعذر ضغط الصورة');
@@ -1916,8 +2025,9 @@ function renderCats(){
 /* النوافذ + زر الرجوع في الموبايل */
 history.scrollRestoration = 'manual';
 function pushLayer(){ if (!history.state?.layer) history.pushState({layer:1}, ''); document.body.style.overflow = 'hidden'; }
-function dropLayer(){ if (!$('#welcome').hidden){ try{ sessionStorage.setItem('alr_seen','1'); }catch(e){} $('#welcome').hidden = true; } $('#modal').innerHTML = ''; $('#render').innerHTML = ''; $('#lightbox').hidden = true; document.body.style.overflow = ''; }
+function dropLayer(){ cropCancel?.(); if (!$('#welcome').hidden){ try{ sessionStorage.setItem('alr_seen','1'); }catch(e){} $('#welcome').hidden = true; } $('#modal').innerHTML = ''; $('#render').innerHTML = ''; $('#lightbox').hidden = true; document.body.style.overflow = ''; }
 function closeModal(){
+  if (cropCancel) return cropCancel();
   const had = !$('#welcome').hidden || $('#modal').innerHTML || !$('#lightbox').hidden;
   dropLayer();
   if (had && history.state?.layer) history.back();
