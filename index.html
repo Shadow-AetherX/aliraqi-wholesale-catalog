@@ -9,8 +9,8 @@
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ar_EG">
 <meta property="og:url" content="https://aliraqi-wholesale-catalog.pages.dev/">
-<meta property="og:title" content="كتالوج العراقي للجملة | AL-IRAQI">
-<meta property="og:description" content="أدوات منزلية بأسعار الجملة. اختار أصنافك بالكرتونة أو بالقطعة وابعت طلبك على واتساب.">
+<meta property="og:title" content="العراقي - كتالوج الجملة للأدوات المنزلية">
+<meta property="og:description" content="تصفح أحدث تشكيلة أدوات منزلية بسعر الجملة واطلب فاتورتك مباشرة">
 <meta property="og:image" content="https://aliraqi-wholesale-catalog.pages.dev/preview.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -602,8 +602,10 @@ input[type=text]:focus,input[type=tel]:focus,textarea:focus{border-color:var(--e
 .crop-stage img{display:block;max-width:100%}
 .crop-tools{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
 .crop-tools .btn{font-size:12px;min-height:36px;padding:2px 10px}
-.card .media{aspect-ratio:1/1;background-color:#FFFFFF;padding:6px}
-.card .media img{position:absolute;top:6px;left:6px;right:auto;bottom:auto;width:calc(100% - 12px);height:calc(100% - 12px);object-fit:contain}
+.card .media{position:relative;aspect-ratio:1/1;overflow:hidden;padding:0;background:#fff}
+.card .media img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;padding:4px;box-sizing:border-box}
+.card .media img.bg{position:absolute;inset:0;z-index:0;padding:0;object-fit:cover;filter:blur(16px) brightness(.96);transform:scale(1.12);pointer-events:none}
+.card .media .g-arrow,.card .media .badges,.card .media .ask-btn,.card .media .g-count{z-index:2}
 .spec td.code{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .crop-card{max-width:760px}
 .crop-body{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:flex-start;flex:none}
@@ -1120,7 +1122,30 @@ const FILTERS = {
   hidden:['المخفي', p => statusOf(p) === 'off'],
   noimg:['بدون صور', p => !(p.images || []).filter(Boolean).length]
 };
-const listed = () => { const q = fold($('#adminQ')?.value || ''); return adminProducts.filter(p => FILTERS[adminFilter][1](p) && fold(`${p.name} ${p.code}`).includes(q)); };
+let batchIds = null, batchKey = '';
+function batches(){
+  const list = adminProducts.filter(p => p.created_at).map(p => [Date.parse(p.created_at), String(p.id)]).sort((a,b) => b[0] - a[0]);
+  const out = [];
+  for (const [t, id] of list){
+    const last = out[out.length-1];
+    if (last && last.start - t < 5*60*1000){ last.start = t; last.ids.push(id); }
+    else out.push({start:t, ids:[id]});
+  }
+  return out;
+}
+function renderBatches(){
+  const sel = $('#batchSel'); if (!sel) return;
+  sel.innerHTML = '<option value="">كل الأصناف (بدون تحديد دفعة)</option>' + batches().map(b =>
+    `<option value="${b.start}" ${String(b.start) === batchKey ? 'selected' : ''}>دفعة ${new Date(b.start).toLocaleString('ar-EG', {dateStyle:'medium', timeStyle:'short'})} — (${b.ids.length} صنف)</option>`).join('');
+}
+document.addEventListener('change', e => {
+  if (e.target.id !== 'batchSel') return;
+  const b = batches().find(x => String(x.start) === e.target.value);
+  batchKey = b ? String(b.start) : ''; batchIds = b ? new Set(b.ids) : null;
+  selected = new Set(b ? b.ids : []); adminFilter = 'all'; adminLimit = 100; $('#adminQ').value = '';
+  renderAdminList();
+});
+const listed = () => { const q = fold($('#adminQ')?.value || ''); return adminProducts.filter(p => (!batchIds || batchIds.has(String(p.id))) && FILTERS[adminFilter][1](p) && fold(`${p.name} ${p.code}`).includes(q)); };
 const flags = status => ({is_available:status !== 'off', ...(hasSoon && status !== 'off' ? {is_coming_soon:status === 'soon'} : {})});
 function byCode(list = adminProducts){
   const m = new Map();
@@ -1155,6 +1180,7 @@ async function paneProducts(){
         <button class="btn btn-navy col-span-2">نسخ الصور</button>
       </form><datalist id="codeList"></datalist>`)}
     </div>
+    <label class="block text-sm font-bold mt-3" style="color:var(--navy)">سجل دفعات الرفع (Batches)<select id="batchSel" class="inp mt-1"></select></label>
     <div id="filters" class="scrollx my-3"></div>
     <div id="bulkBar" class="hidden sticky top-0 z-30 rounded-2xl p-2 mb-2" style="background:#e8eef8;border:1px solid var(--line)">
       <div id="selCount" class="text-sm font-bold mb-2 text-center" style="color:var(--navy)"></div>
@@ -1167,7 +1193,7 @@ async function paneProducts(){
     </div>
     <input id="adminQ" class="inp mb-2" placeholder="بحث سريع بالاسم أو الكود">
     <div id="adminList"></div>`;
-  adminLimit = 100; drafts = {}; selected = new Set();
+  adminLimit = 100; drafts = {}; selected = new Set(); batchIds = null; batchKey = '';
   renderForm(); renderAdminList(); renderCodeList();
 }
 function renderCodeList(){
@@ -1295,7 +1321,7 @@ function previewCard(){
   const f = $('#productForm'), v = n => f?.elements[n]?.value.trim() || '';
   const p = {code:v('code'), name:v('name') || 'اسم الصنف', pieces_per_carton:Math.floor(num(v('pieces_per_carton'))),
     piece_price:num(v('piece_price')), carton_price:num(v('carton_price')), soon:v('status') === 'soon'};
-  return `<article class="card"><div class="card-frame"><div class="media"><img alt="معاينة"></div>
+  return `<article class="card"><div class="card-frame"><div class="media"><img alt="معاينة"><img class="bg" alt=""></div>
     <h3 class="card-title"><span>${esc(p.name)}</span></h3><div class="specbox">${specHTML(p)}</div></div></article>`;
 }
 async function cropDialog(file, isNew){
@@ -1320,7 +1346,7 @@ async function cropDialog(file, isNew){
       requestAnimationFrame(() => {
         queued = false; if (finished || !cr) return;
         const cv = cr.getCroppedCanvas({maxWidth:360, maxHeight:360, fillColor:'#fff'});
-        if (cv) $('.crop-preview img', box).src = cv.toDataURL('image/jpeg', .85);
+        if (cv){ const data = cv.toDataURL('image/jpeg', .85); box.querySelectorAll('.crop-preview .media img').forEach(m => m.src = data); }
       });
     }
     img.src = src;
@@ -1403,6 +1429,12 @@ function openPendingEdit(){
   productAction('edit', id);
 }
 
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-act="send"], [data-act="openWa"]'); if (!btn) return;
+  setTimeout(() => { btn.disabled = true; setTimeout(() => btn.disabled = false, 2000); }, 0);
+});
+addEventListener('beforeunload', e => { if (Object.keys(cart).length){ e.preventDefault(); e.returnValue = ''; } });
+
 function uploadImages(files){
   const d = draft, list = files.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name));
   if (!d) return;
@@ -1477,6 +1509,7 @@ for (const type of ['dragover','drop']) document.addEventListener(type, e => {
 function renderAdminList(){
   if (!$('#adminList')) return;
   $('#filters').innerHTML = Object.entries(FILTERS).map(([k,[t,test]]) => `<button type="button" class="pill ${adminFilter===k?'on':''}" data-act="filter" data-f="${k}">${t}<small>${adminProducts.filter(test).length}</small></button>`).join('');
+  renderBatches();
   const list = listed();
   if (draft?.product && !draft.pending){
     const cur = adminProducts.find(x => x.id === draft.product.id);
@@ -1824,7 +1857,7 @@ async function importFile(file){
     if (hasSoon) for (const r of inserts.values()) r.is_coming_soon ??= false;
     const shown = notes.slice(0,8).join('\n') + (notes.length > 8 ? `\n... و${notes.length - 8} ملاحظة كمان` : '');
     if (!inserts.size && !updates.size) throw new Error('لا توجد صفوف صالحة\n' + shown);
-    if (!confirm(`هيتم إضافة ${inserts.size} منتج جديد (${{on:'متاحة بالأسعار', soon:'قريباً', off:'مخفية'}[importAs]}) وتعديل ${updates.size} منتج موجود.${notes.length ? '\n\n' + shown : ''}\nنكمل؟`)) return;
+    if (!confirm(`سيتم الآن استيراد ${inserts.size + updates.size} صنف بحالة ${{on:'متاح بالأسعار', soon:'قريباً بدون سعر', off:'مخفي'}[importAs]}. هل تريد المتابعة؟\n\nجديد: ${inserts.size} — تعديل موجود: ${updates.size} (الموجود تتغير حالته فقط لو عمود «متاح» مكتوب).${notes.length ? '\n\n' + shown : ''}`)) return;
     let done = 0;
     const total = inserts.size + updates.size;
     startBusy();
@@ -1933,7 +1966,7 @@ document.addEventListener('click', async e => {
     case 'export': return exportRows([['الاسم','رقم الهاتف','عدد الطلبات','آخر طلب'], ...customers.map(c => [c.name, String(c.phone), c.orders_count ?? 0, c.last_order_at ? new Date(c.last_order_at).toLocaleString('en-GB') : ''])], 'al-iraqi-customers');
     case 'template': return downloadTemplate();
     case 'bulk': return bulkAction(el.dataset.kind);
-    case 'filter': adminFilter = el.dataset.f; adminLimit = 100; selected.clear(); return renderAdminList();
+    case 'filter': batchIds = null; batchKey = ''; adminFilter = el.dataset.f; adminLimit = 100; selected.clear(); return renderAdminList();
     case 'adminMore': adminLimit += 100; return renderAdminList();
     case 'stopBulk': stopBulk = true; el.textContent = 'جاري الإيقاف...'; el.disabled = true; return;
   }
@@ -2028,6 +2061,7 @@ function cardHTML(p){
   return `<article class="card ${p.soon?'soon-card':''}" data-id="${esc(p.id)}"><div class="card-frame">
     <div class="media gal loading" data-i="0" data-act="zoom" tabindex="0" role="button" aria-label="تكبير صورة ${esc(p.name)}">
       <img src="${esc(imgUrl(u,500))}" data-orig="${esc(u)}" alt="${esc(p.name)}" loading="lazy" decoding="async">
+      <img class="bg" src="${esc(imgUrl(u,500))}" data-orig="${esc(u)}" alt="" aria-hidden="true" loading="lazy" decoding="async">
       ${many ? `<button class="g-arrow prev" data-act="slide" data-d="-1" aria-label="السابق">›</button><button class="g-arrow next" data-act="slide" data-d="1" aria-label="التالي">‹</button><span class="g-count">1/${p.images.length}</span>` : ''}
       ${p.soon ? '<div class="badges"><span class="badge">قريباً</span></div>' : ''}
       <button class="ask-btn" data-act="ask" aria-label="استفسار عن الصنف">${CHAT}</button>
@@ -2055,7 +2089,7 @@ function slide(card, d){
   const p = byId.get(card.dataset.id), gal = $('.gal', card), n = p.images.length;
   if (n < 2) return;
   const i = (+gal.dataset.i + d + n) % n;
-  gal.dataset.i = i; setImg($('img', gal), p.images[i], 500); $('.g-count', gal).textContent = `${i+1}/${n}`;
+  gal.dataset.i = i; gal.querySelectorAll('img').forEach(m => setImg(m, p.images[i], 500)); $('.g-count', gal).textContent = `${i+1}/${n}`;
   new Image().src = imgUrl(p.images[(i + d + n) % n], 500);
 }
 function renderCats(){
