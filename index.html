@@ -613,6 +613,16 @@ input[type=text]:focus,input[type=tel]:focus,textarea:focus{border-color:var(--e
 .crop-card [data-k=crop]{position:sticky;bottom:0;z-index:5;flex:none}
 .crop-preview{width:160px;flex:none;text-align:center;font-size:12px;color:var(--navy)}
 .crop-preview .card{margin-top:4px;padding:6px;animation:none;pointer-events:none;text-align:center}
+.trust{margin-top:8px;text-align:center;font-weight:700;font-size:.72rem;color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:4px 6px}
+.soon-card .badge,.spec td.soon{background:#EFF6FF;color:#1E3A8A;border:1px solid #BFDBFE}
+#lbImg{touch-action:none;user-select:none;cursor:grab}
+.lb-zoom{position:absolute;bottom:16px;left:12px;display:flex;gap:8px;z-index:3}
+.lb-zoom button{width:44px;height:44px;border-radius:50%;background:#fff;color:#13325f;font-size:1.5rem;font-weight:800}
+.lb-close,.lb-arrow,.lb-counter{z-index:3}
+.done-mark{width:64px;height:64px;margin:0 auto 10px;border-radius:50%;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:2rem;display:flex;align-items:center;justify-content:center}
+#admin.no-manage #formBox,#admin.no-manage #pane details,#admin.no-manage #bulkBar,#admin.no-manage [data-act=edit],#admin.no-manage [data-act=toggle],#admin.no-manage [data-act=pin],#admin.no-manage [data-act=del]{display:none}
+#admin.no-prices .quick{display:none}
+#admin.no-prices #productForm [name$=_price]{pointer-events:none;opacity:.5}
 </style>
 </head>
 <body data-mode="wholesale">
@@ -633,6 +643,7 @@ input[type=text]:focus,input[type=tel]:focus,textarea:focus{border-color:var(--e
     <input type="search" id="q" placeholder="ابحث بالاسم أو كود المنتج…" aria-label="ابحث بالاسم أو كود المنتج" enterkeyhint="search">
     <button type="submit" class="search-btn">بحث</button>
   </form>
+<p class="trust">توريد مباشر لتجار الجملة والمحلات | أفضل سعر للكرتونة والقطعة | تجهيز وشحن سريع</p>
 </header>
 
 <nav class="nav-bar" id="navBar" aria-label="الأقسام">
@@ -669,7 +680,7 @@ input[type=text]:focus,input[type=tel]:focus,textarea:focus{border-color:var(--e
   <button class="lb-arrow prev" id="lbPrev" type="button" aria-label="الصورة السابقة" hidden>›</button>
   <img id="lbImg" src="" alt="">
   <button class="lb-arrow next" id="lbNext" type="button" aria-label="الصورة التالية" hidden>‹</button>
-  <span class="lb-counter" id="lbCounter" dir="ltr"></span>
+  <div class="lb-zoom"><button type="button" id="zIn" aria-label="تكبير">+</button><button type="button" id="zOut" aria-label="تصغير">−</button></div><span class="lb-counter" id="lbCounter" dir="ltr"></span>
 </div>
 
 <div class="welcome" id="welcome" hidden>
@@ -703,7 +714,7 @@ const BUCKET = 'product-images';
 const SOON = 'وصل حديثاً / قريباً';
 const CAT_ORDER = ['زجاجة مياة','مستلزمات طعام','مستلزمات مطبخ','ديكور','زجاج','مستلزمات نظافة','ميلامين'];
 const BASE_CATS = ['زجاجة مياة','مستلزمات طعام','مستلزمات مطبخ','ديكور','زجاج','مستلزمات نظافة','ميلامين','بلاستيك ومعدن','جرنيت','عناية','معدن','مستلزمات شخصية','اكسيسوار','سليكون','قطيفة','اكليرك','مستلزمات المنزل','خشب','استيل','تفال','فخار حجري','بلاستيك','قماش'];
-const DEFAULTS = {store_name:'العراقي - AL-IRAQI',subtitle:'العراقي للاستيراد وتجارة الأدوات المنزلية',whatsapp_phone:'01105236152',accountant_phone:'',address:'5 سيد مازن، النزهة الجديدة، الهايكستب',maps_link:''};
+const DEFAULTS = {store_name:'العراقي - AL-IRAQI',subtitle:'العراقي للاستيراد وتجارة الأدوات المنزلية',whatsapp_phone:'01105236152',accountant_phone:'',accountant_label:'',address:'5 سيد مازن، النزهة الجديدة، الهايكستب',maps_link:''};
 
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL);
 const db = CONFIGURED && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
@@ -972,7 +983,7 @@ function invoicePages(o){
           <tr><td>رقم الفاتورة</td><td dir="ltr">${o.no}</td></tr>
           <tr><td>التاريخ</td><td dir="ltr">${o.date}</td></tr>
           <tr><td>رقم المكتب</td><td dir="ltr">${esc(settings.whatsapp_phone)}</td></tr>
-          ${settings.accountant_phone ? `<tr><td>رقم المحاسب</td><td dir="ltr">${esc(settings.accountant_phone)}</td></tr>` : ''}
+          ${settings.accountant_phone ? `<tr><td>${esc(settings.accountant_label || 'رقم المحاسب')}</td><td dir="ltr">${esc(settings.accountant_phone)}</td></tr>` : ''}
         </table>
       </div>
       <div class="inv-cust"><span>العميل / المحل: ${esc(o.name)}</span><span style="white-space:nowrap">واتساب: <span class="ltr">${esc(o.phone)}</span></span></div>
@@ -1100,12 +1111,18 @@ async function renderAdmin(){
       <button class="btn btn-navy">دخول</button></form>`;
     return;
   }
-  const tab = (k,t) => `<button class="pill ${adminTab===k?'on':''}" data-act="tab" data-tab="${k}">${t}</button>`;
-  box.innerHTML = head + `<div class="scrollx mb-3">${tab('products','المنتجات')}${tab('customers','العملاء')}${tab('settings','إعدادات المكتب')}<button class="pill" data-act="logout">خروج</button></div><div id="pane">جاري التحميل...</div>`;
+  ME = await loadMe(session);
+  if (!ME){ await db.auth.signOut(); box.innerHTML = head + '<p class="font-bold text-center">هذا الحساب غير مصرح له بالدخول أو موقوف.</p><button class="btn btn-navy" data-act="tab" data-tab="products">دخول بحساب آخر</button>'; return; }
+  box.classList.toggle('no-manage', !can('can_manage_products')); box.classList.toggle('no-prices', !can('can_edit_prices'));
+  const allowed = [['products','المنتجات', can('can_manage_products') || can('can_edit_prices')], ['customers','العملاء', can('can_view_customers')],
+    ['settings','إعدادات المكتب', can('can_edit_settings')], ['staff','المشرفين وسجل الرقابة', !ME.legacy && ME.is_super_admin]].filter(t => t[2]);
+  if (!allowed.some(t => t[0] === adminTab)) adminTab = allowed[0]?.[0] || '';
+  box.innerHTML = head + `${ME.legacy ? '<p class="rounded-2xl p-3 mb-2 text-sm font-bold" style="background:#fff3cd">نظام المشرفين غير مفعّل: شغّل ملف staff-setup.sql من Supabase.</p>' : `<p class="text-sm font-bold mb-2">${esc(ME.staff_name)}</p>`}<div class="scrollx mb-3">${allowed.map(([k,t]) => `<button class="pill ${adminTab===k?'on':''}" data-act="tab" data-tab="${k}">${t}</button>`).join('')}<button class="pill" data-act="logout">خروج</button></div><div id="pane">${adminTab ? 'جاري التحميل...' : 'لا توجد صلاحيات لهذا الحساب.'}</div>`;
   try{
     if (adminTab === 'products'){ await paneProducts(); openPendingEdit(); }
     else if (adminTab === 'customers') await paneCustomers();
-    else await paneSettings();
+    else if (adminTab === 'settings') await paneSettings();
+    else if (adminTab === 'staff') await paneStaff();
   }catch(e){ console.error(e); $('#pane').textContent = 'حدث خطأ: ' + e.message; }
 }
 const field = (name,label,val,extra='') => `<label class="block text-sm font-bold min-w-0">${label}<input class="inp mt-1" name="${name}" value="${esc(val)}" ${extra}></label>`;
@@ -1334,7 +1351,7 @@ async function cropDialog(file, isNew){
     const b = (k, t, c='btn-line') => `<button type="button" class="btn ${c}" data-k="${k}">${t}</button>`;
     box.innerHTML = `<div class="crop-card" role="dialog" aria-modal="true" aria-label="تعديل الصورة">
       <div class="crop-body"><div class="crop-stage"><img alt=""></div><div class="crop-preview"><b>معاينة شكل الكارت</b>${previewCard()}</div></div>
-      <div class="crop-tools">${b('in','تكبير +')}${b('out','تصغير −')}${b('square','مربع (الكارت)')}${b('free','قص حر')}${b('reset','إعادة ضبط')}</div>
+      <div class="crop-tools">${b('in','تكبير +')}${b('out','تصغير −')}${b('square','مربع (الكارت)')}${b('free','قص حر')}${b('right','تدوير لليمين ↻')}${b('left','تدوير لليسار ↺')}${b('reset','إعادة ضبط')}</div>
       ${b('crop','قص وحفظ الصورة','btn-green')}
       ${isNew ? b('full','رفع الصورة كاملة بدون قص','btn-navy') : ''}${b('cancel','إلغاء')}</div>`;
     document.body.append(box); pushLayer();
@@ -1367,6 +1384,8 @@ async function cropDialog(file, isNew){
       if (k === 'square') cr.setAspectRatio(1);
       if (k === 'free') cr.setAspectRatio(NaN);
       if (k === 'reset') cr.reset();
+      if (k === 'right') cr.rotate(90);
+      if (k === 'left') cr.rotate(-90);
       if (k === 'crop') cr.getCroppedCanvas({maxWidth:2000, maxHeight:2000, fillColor:'#fff'}).toBlob(blob => {
         if (!blob) return toast('تعذر قص الصورة', 'err');
         const out = new File([blob], 'crop.png', {type:'image/png'}); out.q = .92; finish(out);
@@ -1410,7 +1429,6 @@ document.addEventListener('click', e => {
     if (p) openLightbox(normalize(p), 0);
   }
 });
-document.addEventListener('click', e => { if (e.target.id === 'lbImg' && !$('#admin').classList.contains('hidden')) closeModal(); });
 
 let pendingEdit = null, codeTaps = {id:null, n:0, t:0};
 document.addEventListener('click', e => {
@@ -1423,7 +1441,7 @@ document.addEventListener('click', e => {
 });
 addEventListener('hashchange', () => { if (location.hash !== '#admin') pendingEdit = null; });
 function openPendingEdit(){
-  if (!pendingEdit) return;
+  if (!pendingEdit || !can('can_manage_products')) return;
   const id = pendingEdit; pendingEdit = null;
   if (!adminProducts.some(p => String(p.id) === id)) return toast('الصنف غير موجود', 'err');
   productAction('edit', id);
@@ -1434,6 +1452,115 @@ document.addEventListener('click', e => {
   setTimeout(() => { btn.disabled = true; setTimeout(() => btn.disabled = false, 2000); }, 0);
 });
 addEventListener('beforeunload', e => { if (Object.keys(cart).length){ e.preventDefault(); e.returnValue = ''; } });
+
+const Z = {s:1, x:0, y:0, multi:false, moved:false, tap:0, timer:0, pts:new Map()};
+function zoomTo(v){
+  Z.s = Math.min(4, Math.max(1, v));
+  const mx = innerWidth * (Z.s-1) / 2, my = innerHeight * (Z.s-1) / 2;
+  Z.x = Math.max(-mx, Math.min(mx, Z.x)); Z.y = Math.max(-my, Math.min(my, Z.y));
+  $('#lbImg').style.transform = `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`;
+}
+$('#zIn').onclick = () => zoomTo(Z.s + .5);
+$('#zOut').onclick = () => zoomTo(Z.s - .5);
+const gap = () => { const [a,b] = [...Z.pts.values()]; return Math.hypot(a.x-b.x, a.y-b.y); };
+$('#lbImg').draggable = false;
+$('#lbImg').addEventListener('pointerdown', e => {
+  e.target.setPointerCapture(e.pointerId);
+  if (!Z.pts.size){ Z.multi = Z.moved = false; }
+  Z.pts.set(e.pointerId, {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY});
+  if (Z.pts.size === 2){ Z.multi = true; Z.d = gap(); }
+});
+$('#lbImg').addEventListener('pointermove', e => {
+  const p = Z.pts.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (Math.hypot(p.x-p.x0, p.y-p.y0) > 8) Z.moved = true;
+  if (Z.pts.size === 2){ const d = gap(); zoomTo(Z.s * d / (Z.d || d)); Z.d = d; }
+  else if (Z.s > 1){ Z.x += dx; Z.y += dy; zoomTo(Z.s); }
+});
+['pointerup','pointercancel'].forEach(type => $('#lbImg').addEventListener(type, e => {
+  Z.pts.delete(e.pointerId);
+  if (type !== 'pointerup' || Z.pts.size || Z.multi || Z.moved) return;
+  clearTimeout(Z.timer);
+  if (Date.now() - Z.tap < 300){ Z.tap = 0; return zoomTo(Z.s > 1 ? 1 : 2.5); }
+  Z.tap = Date.now();
+  if (!$('#admin').classList.contains('hidden') && Z.s === 1) Z.timer = setTimeout(closeModal, 310);
+}));
+
+/* المشرفون والصلاحيات */
+let ME = null;
+const can = k => !!(ME && (ME.is_super_admin || ME[k]));
+const PERMS = {can_edit_prices:'تعديل الأسعار', can_manage_products:'إدارة المنتجات والصور', can_view_customers:'العملاء', can_edit_settings:'إعدادات المكتب'};
+async function loadMe(session){
+  const {data, error} = await db.from('admin_staff').select('*').eq('email', session.user.email.toLowerCase()).maybeSingle();
+  if (error) return ['42P01','PGRST205'].includes(error.code) ? {legacy:true, is_super_admin:true} : null;
+  return data?.is_active ? data : null;
+}
+let staff = [], secrets = {}, logs = [];
+async function paneStaff(){
+  const [a, b, c] = await Promise.all([db.from('admin_staff').select('*').order('staff_name'), db.from('staff_secrets').select('*'), db.from('audit_logs').select('*').order('id', {ascending:false}).limit(300)]);
+  const err = a.error || b.error || c.error; if (err) throw err;
+  staff = a.data; logs = c.data; secrets = Object.fromEntries(b.data.map(x => [x.email, x.password]));
+  const opts = list => list.map(([v,t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  $('#pane').innerHTML = `<form id="staffForm" class="bg-white border rounded-2xl p-3 flex flex-col gap-2 mb-3"></form>
+    ${staff.map((m,i) => `<div class="bg-white border rounded-2xl p-3 mb-2 text-sm ${m.is_active?'':'opacity-60'}"><b>${esc(m.staff_name)}</b>${m.is_super_admin?' · مدير عام':''}${m.is_active?'':' · موقوف'}
+      <div dir="ltr" class="text-slate-500">${esc(m.email)}</div><div>${Object.entries(PERMS).filter(([k]) => m.is_super_admin || m[k]).map(([,t]) => t).join('، ') || 'بدون صلاحيات'}</div>
+      <button class="btn btn-line text-xs" data-act="staffEdit" data-i="${i}">تعديل</button> ${secrets[m.email] ? `<button class="btn btn-line text-xs" data-act="staffCopy" data-i="${i}">نسخ كلمة المرور</button>` : ''}</div>`).join('')}
+    <h3 class="font-extrabold mt-4 mb-2">سجل الرقابة (آخر 300 عملية)</h3>
+    <div class="grid grid-cols-2 gap-2 mb-2"><select id="logWho" class="inp">${opts([['','كل المشرفين'], ...new Map(logs.map(l => [l.email, l.staff_name]))])}</select>
+    <select id="logAct" class="inp">${opts([['','كل العمليات'], ...Object.entries(ACTS)])}</select></div><div id="logList"></div>`;
+  staffForm(); logList();
+}
+function staffForm(m){
+  const box = (k,t,on) => `<label class="flex gap-2 text-sm font-bold"><input type="checkbox" name="${k}" ${on?'checked':''}>${t}</label>`;
+  $('#staffForm').innerHTML = `<b>${m ? 'تعديل مشرف' : 'إضافة مشرف'}</b>
+    ${field('staff_name','الاسم والمسمى الوظيفي', m?.staff_name ?? '', 'required list="titles" placeholder="أحمد - محاسب"')}
+    <datalist id="titles">${['محاسب','مدير المكتب','مسؤول المخزن','مندوب مبيعات'].map(t => `<option value="${t}">`).join('')}</datalist>
+    ${field('email','الإيميل', m?.email ?? '', `type="email" required dir="ltr" ${m?'readonly':''}`)}
+    ${field('password', m ? 'كلمة مرور جديدة (اتركها فارغة بدون تغيير)' : 'كلمة المرور', '', 'dir="ltr" minlength="8" autocomplete="off"')}
+    ${Object.entries(PERMS).map(([k,t]) => box(k,t,m?.[k])).join('')}${box('is_super_admin','مدير عام (كل الصلاحيات)',m?.is_super_admin)}${box('is_active','الحساب نشط',m ? m.is_active : true)}
+    <button class="btn btn-green">حفظ</button>`;
+}
+const ACTS = {INSERT:'إضافة', UPDATE:'تعديل', DELETE:'حذف', PASSWORD:'تغيير كلمة مرور'};
+const TABLES = {products:'منتج', customers:'عميل', store_settings:'الإعدادات', admin_staff:'مشرف'};
+function logList(){
+  const who = $('#logWho').value, act = $('#logAct').value;
+  $('#logList').innerHTML = logs.filter(l => (!who || l.email === who) && (!act || l.action === act)).map(l => {
+    const o = l.old_data || {}, n = l.new_data || {}, row = l.new_data || l.old_data || {};
+    const diff = Object.keys(l.action === 'UPDATE' ? n : {}).filter(k => k !== 'updated_at' && JSON.stringify(o[k]) !== JSON.stringify(n[k]))
+      .map(k => `<div dir="auto" style="overflow-wrap:anywhere">${esc(k)}: ${esc(JSON.stringify(o[k]))} ← ${esc(JSON.stringify(n[k]))}</div>`).join('');
+    return `<div class="bg-white border rounded-xl p-2 mb-1 text-xs"><b>${esc(l.staff_name)}</b> · ${ACTS[l.action]} ${TABLES[l.table_name] || ''}: ${esc(row.name || row.code || row.staff_name || row.email || '')}
+      <div class="text-slate-500">${new Date(l.at).toLocaleString('ar-EG')}</div>${diff}</div>`;
+  }).join('') || '<p class="text-sm">لا توجد عمليات.</p>';
+}
+async function saveStaff(f){
+  const v = Object.fromEntries(new FormData(f)), email = v.email.trim().toLowerCase(), pass = v.password;
+  const row = {email, staff_name:v.staff_name.trim(), is_super_admin:!!v.is_super_admin, is_active:!!v.is_active};
+  for (const k in PERMS) row[k] = !!v[k];
+  const isNew = !staff.some(m => m.email === email);
+  if (isNew && pass){
+    const tmp = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{persistSession:false, autoRefreshToken:false, storageKey:'alr_tmp'}});
+    await tmp.auth.signUp({email, password:pass});   // لو التسجيل مقفول يُنشأ الحساب من لوحة Supabase
+  }
+  let {error} = await db.from('admin_staff').upsert(row);
+  if (!error && pass){
+    ({error} = await db.rpc('admin_set_password', {p_email:email, p_password:pass}));
+    if (!error) ({error} = await db.from('staff_secrets').upsert({email, password:pass}));
+  }
+  if (error) toast(error.message, 'err'); else toast('تم الحفظ', 'ok');
+  await paneStaff();
+}
+document.addEventListener('submit', e => { if (e.target.id === 'staffForm'){ e.preventDefault(); saveStaff(e.target).catch(err => toast(err.message, 'err')); } });
+document.addEventListener('change', e => { if (e.target.id === 'logWho' || e.target.id === 'logAct') logList(); });
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.dataset.act === 'staffEdit'){ staffForm(staff[el.dataset.i]); $('#staffForm').scrollIntoView({behavior:'smooth'}); }
+  if (el.dataset.act === 'staffCopy') navigator.clipboard.writeText(secrets[staff[el.dataset.i].email]).then(() => toast('تم النسخ', 'ok'));
+  if (el.dataset.act === 'newOrder'){ const ids = lines().map(l => l.p.id); cart = {}; order = null; store.set('alr_cart', cart); ids.forEach(refreshCard); renderCartBar(); closeModal(); }
+});
+function showDone(){
+  openModal('تم تجهيز طلبك', `<div class="text-center"><div class="done-mark">✓</div><p class="font-extrabold">فتحنا لك واتساب. أرسل الرسالة وأرفق ملف الفاتورة من التنزيلات لتأكيد الطلب.</p></div>`,
+    `<button class="btn-primary" data-act="newOrder">بدء طلب جديد</button><div class="foot-row"><button class="btn-outline" data-act="openWa">فتح واتساب مرة أخرى</button><button class="btn-outline" data-act="redl">تحميل الفاتورة PDF</button></div>`);
+}
 
 function uploadImages(files){
   const d = draft, list = files.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name));
@@ -1918,7 +2045,8 @@ async function paneSettings(){
     ${field('store_name','اسم المكتب',s.store_name,'required')}
     ${field('subtitle','الوصف',s.subtitle ?? '')}
     ${field('whatsapp_phone','رقم واتساب استقبال الطلبات',s.whatsapp_phone ?? '','required dir="ltr"')}
-    ${field('accountant_phone','رقم المحاسب',s.accountant_phone ?? '','dir="ltr"')}
+    ${ME?.legacy ? '' : field('accountant_label','مسمى رقم التواصل في الفاتورة',s.accountant_label ?? '','placeholder="رقم المحاسب"')}
+    ${field('accountant_phone',s.accountant_label || 'رقم المحاسب',s.accountant_phone ?? '','dir="ltr"')}
     ${field('address','العنوان',s.address ?? '')}
     ${field('maps_link','رابط الموقع على الخريطة',s.maps_link ?? '','type="text" dir="ltr"')}
     <button class="btn btn-green">حفظ</button></form>`;
@@ -1953,7 +2081,7 @@ document.addEventListener('click', async e => {
       const url = waLink(settings.whatsapp_phone, orderMessage(order));
       if (!window.open(url, '_blank')) location.href = url;
       if (!order.saved){ order.saved = true; saveCustomer(order.name, order.phone); }
-      return; }
+      showDone(); return; }
     case 'redl': return download(order.blob, order.file);
     case 'tab': adminTab = el.dataset.tab; editing = null; return renderAdmin();
     case 'logout': await db.auth.signOut(); return renderAdmin();
@@ -2148,6 +2276,7 @@ function renderCartBar(){
 let LB = {images:[], i:0};
 function lbShow(i){
   const n = LB.images.length; LB.i = (i + n) % n;
+  zoomTo(1);
   setImg($('#lbImg'), LB.images[LB.i], 1400);
   $('#lbPrev').hidden = $('#lbNext').hidden = n < 2;
   $('#lbCounter').textContent = `${LB.i+1}/${n}`;
@@ -2158,7 +2287,7 @@ $('#lbPrev').onclick = () => lbShow(LB.i - 1);
 $('#lbNext').onclick = () => lbShow(LB.i + 1);
 let lbX = 0;
 $('#lightbox').addEventListener('touchstart', e => lbX = e.touches[0].clientX, {passive:true});
-$('#lightbox').addEventListener('touchend', e => { const d = e.changedTouches[0].clientX - lbX; if (Math.abs(d) > 55) lbShow(LB.i + (d < 0 ? 1 : -1)); }, {passive:true});
+$('#lightbox').addEventListener('touchend', e => { const d = e.changedTouches[0].clientX - lbX; if (Math.abs(d) > 55 && Z.s === 1 && !Z.multi) lbShow(LB.i + (d < 0 ? 1 : -1)); }, {passive:true});
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (el.dataset.act === 'zoom'){ const c = el.closest('.card'); openLightbox(byId.get(c.dataset.id), +el.dataset.i); }
